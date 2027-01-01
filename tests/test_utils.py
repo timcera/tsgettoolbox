@@ -63,6 +63,37 @@ def test_read_netrc_optional_missing_password(tmp_path, monkeypatch):
         )
 
 
+@pytest.mark.parametrize(
+    ("entry_suffix", "terminator"),
+    [("", "''"), ("machine other login other password key\n", "'machine'")],
+)
+def test_read_netrc_optional_missing_password_netrc_parse_error(
+    tmp_path, monkeypatch, entry_suffix, terminator
+):
+    monkeypatch.setattr(utils.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(utils.platform, "system", lambda: "Linux")
+    netrcpath = tmp_path / ".netrc"
+    netrcpath.write_text(
+        f"machine api.waterdata.usgs.gov login user\n{entry_suffix}",
+        encoding="ascii",
+    )
+
+    def raise_missing_password_error(_):
+        raise utils.NetrcParseError(
+            "malformed machine entry api.waterdata.usgs.gov "
+            f"terminated by {terminator}",
+            str(netrcpath),
+            2,
+        )
+
+    monkeypatch.setattr(utils, "netrc", raise_missing_password_error)
+    with pytest.warns(UserWarning, match="rate limits"):
+        assert utils.read_netrc("api.waterdata.usgs.gov", optional=True) == (
+            "user",
+            None,
+        )
+
+
 def test_convert_date_from_string():
     compare_dates = [
         ("2011-12-31", datetime.date(2011, 12, 31)),

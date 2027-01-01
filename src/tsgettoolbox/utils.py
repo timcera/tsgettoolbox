@@ -10,13 +10,14 @@ import getpass
 import io
 import os
 import platform
+import shlex
 import sys
 import textwrap
 import time
 import warnings
 import xml
 from multiprocessing import Pool
-from netrc import netrc
+from netrc import NetrcParseError, netrc
 from pathlib import Path
 
 # Third party imports
@@ -41,6 +42,52 @@ except ImportError:
     from pydantic import validate_arguments as validate_call
 
 __all__ = []
+
+
+def _netrc_login_without_password(netrcpath, machine):
+    """Get a login from a machine entry rejected for lacking a password."""
+    login = None
+    with open(netrcpath, encoding="ascii") as fpnetrc:
+        lexer = shlex.shlex(fpnetrc)
+        lexer.wordchars += r"""!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~"""
+        lexer.commenters = lexer.commenters.replace("#", "")
+
+        token = lexer.get_token()
+        while token:
+            if token == "machine":
+                entry_machine = lexer.get_token()
+            elif token == "default":
+                entry_machine = "default"
+            elif token == "macdef":
+                lexer.get_token()
+                while True:
+                    line = lexer.instream.readline()
+                    if not line or line == "\n":
+                        break
+                token = lexer.get_token()
+                continue
+            else:
+                token = lexer.get_token()
+                continue
+
+            while True:
+                token = lexer.get_token()
+                if token in ("", "machine", "default", "macdef"):
+                    if entry_machine == machine:
+                        return login
+                    lexer.push_token(token)
+                    break
+                if token in ("login", "user", "account", "password"):
+                    value = lexer.get_token()
+                    if entry_machine == machine:
+                        if token in ("login", "user"):
+                            login = value
+                        elif token == "password":
+                            return None
+
+            token = lexer.get_token()
+
+    return None
 
 
 def set_cache_env(src_name):
@@ -84,9 +131,22 @@ def read_netrc(machine, optional=False):
             return None, None
         with open(netrcpath, "w", encoding="ascii") as fpnetrc:
             fpnetrc.write("")
-    nrc = netrc(str(netrcpath))
-
-    auths = nrc.authenticators(machine)
+    try:
+        nrc = netrc(str(netrcpath))
+    except NetrcParseError as exc:
+        parse_error = str(exc)
+        error_prefix = f"malformed machine entry {machine} terminated by "
+        terminator = (
+            parse_error[len(error_prefix) :].split(" ", 1)[0]
+            if parse_error.startswith(error_prefix)
+            else None
+        )
+        valid_terminators = {"''", "'machine'", "'default'", "'macdef'"}
+        if not optional or terminator not in valid_terminators:
+            raise
+        auths = (_netrc_login_without_password(netrcpath, machine), None, None)
+    else:
+        auths = nrc.authenticators(machine)
 
     if optional and (auths is None or not auths[2]):
         warnings.warn(
