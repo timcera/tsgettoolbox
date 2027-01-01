@@ -1,3 +1,15 @@
+## v27.2.0 (2027-01-01)
+
+### Feat
+
+- updated utils.read_netrc to support tsgettoolbox_ncei plus several changes to make it more robust
+- added optional keyword to allow for a user to accept download limits if an API key isn't strictly required
+
+### Fix
+
+- tolerate incomplete optional netrc entries (#47)
+- removed deprecated USGS NWIS service from tests
+
 ## v27.1.1 (2026-11-10)
 
 ### Fix
