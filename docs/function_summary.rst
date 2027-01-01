@@ -63,7 +63,6 @@ Python API Function Summary
     tsgettoolbox.wdfn_channel_measurements
     tsgettoolbox.wdfn_citations
     tsgettoolbox.wdfn_combined_metadata
-    tsgettoolbox.wdfn_combined_method_citations
     tsgettoolbox.wdfn_continuous
     tsgettoolbox.wdfn_coordinate_accuracy_codes
     tsgettoolbox.wdfn_coordinate_datum_codes
@@ -71,7 +70,6 @@ Python API Function Summary
     tsgettoolbox.wdfn_counties
     tsgettoolbox.wdfn_countries
     tsgettoolbox.wdfn_daily
-    tsgettoolbox.wdfn_edr_daily
     tsgettoolbox.wdfn_field_measurements
     tsgettoolbox.wdfn_field_measurements_metadata
     tsgettoolbox.wdfn_hydrologic_unit_codes
