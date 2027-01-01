@@ -10,28 +10,28 @@ def test_get_services():
 
     # with utils.mocked_urls(url_files):
     services = ulmo.cuahsi.his_central.get_services()
-
+    print(services)
     check_services = [
         {
-            "abstract": "The USGS National Water Information System (NWIS) provides access to millions of sites measuring streamflow, groundwater levels, and water quality. This web service provides methods for retrieving daily values data, such as discharge and water levels, from NWIS. For more information about NWIS data services, see http://waterservices.usgs.gov/",
-            "citation": "U.S. Geological Survey, [YEAR], National Water Information System data, accessed [DATE ACCESSED] via HIS Central (http://hiscentral.cuahsi.org).                                                                                                                                                                                                                    ",
-            "email": "help@cuahsi.org",
-            "max_x": -64.69125,
-            "max_y": 71.29403,
-            "min_x": -176.6633,
-            "min_y": -14.3075,
-            "network_name": "NWISDV",
-            "organization": "U.S. Geological Survey (USGS)",
-            "organization_website": "http://www.usgs.gov",
+            "title": "Los Nevados",
+            "service_description_url": "http://hiscentral.cuahsi.org/pub_network.aspx?n=5606",
+            "email": "Help@cuahsi.org",
             "phone": "339-221-5400",
-            "service_description_url": "http://hiscentral.cuahsi.org/pub_network.aspx?n=1",
-            "service_id": 1,
+            "organization": "Escuela de Ingenieria de Antioquia ",
+            "citation": "Los Nevados Observatory. Accessed via the CUAHSI Water Data Center.",
+            "service_id": 5606,
+            "network_name": "Nevados",
             "service_status": None,
-            "service_url": "http://hydroportal.cuahsi.org/nwisdv/cuahsi_1_1.asmx?WSDL",
-            "site_count": 34841,
-            "title": "NWIS Daily Values",
-            "value_count": 387092632,
-            "variable_count": 484,
+            "abstract": "This data set has been created by the Escuela de Ingenieria de Antioquia. As part of a working group in the Global Network of Mountain Observatories (GNOMO), CUAHSI staff formatted metadata and re-published the data using CUAHSI's Cloud HydroServer.",
+            "max_x": -75.35194,
+            "max_y": 4.982278,
+            "min_x": -75.53911,
+            "min_y": 4.8197,
+            "organization_website": "http://www.eia.edu.co",
+            "service_url": "https://hydroportal.cuahsi.org/nevados/cuahsi_1_1.asmx?WSDL",
+            "site_count": 20,
+            "value_count": 3945600,
+            "variable_count": 3,
         },
     ]
 
