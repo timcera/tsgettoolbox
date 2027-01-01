@@ -1,8 +1,66 @@
 # Standard library imports
 import datetime
 
+# Third party imports
+import pytest
+
 # First party imports
+from tsgettoolbox import utils
 from tsgettoolbox.ulmo import util
+
+
+@pytest.mark.parametrize("existing_file", [False, True])
+def test_read_netrc_optional_missing(tmp_path, monkeypatch, existing_file):
+    monkeypatch.setattr(utils.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(utils.platform, "system", lambda: "Linux")
+    netrcpath = tmp_path / ".netrc"
+    if existing_file:
+        netrcpath.write_text(
+            "machine other login user password key\n", encoding="ascii"
+        )
+
+    with pytest.warns(UserWarning, match="rate limits"):
+        assert utils.read_netrc("api.waterdata.usgs.gov", optional=True) == (None, None)
+
+    if existing_file:
+        assert netrcpath.read_text(encoding="ascii") == (
+            "machine other login user password key\n"
+        )
+    else:
+        assert not netrcpath.exists()
+
+
+def test_read_netrc_optional_credentials(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(utils.platform, "system", lambda: "Linux")
+    (tmp_path / ".netrc").write_text(
+        "machine api.waterdata.usgs.gov login user password key\n", encoding="ascii"
+    )
+
+    assert utils.read_netrc("api.waterdata.usgs.gov", optional=True) == ("user", "key")
+
+
+def test_read_netrc_required_still_prompts(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(utils.platform, "system", lambda: "Linux")
+    monkeypatch.setattr("builtins.input", lambda _: "user")
+    monkeypatch.setattr(utils.getpass, "getpass", lambda _: "key")
+
+    assert utils.read_netrc("urs.earthdata.nasa.gov") == ("user", "key")
+
+
+def test_read_netrc_optional_missing_password(tmp_path, monkeypatch):
+    monkeypatch.setattr(utils.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(utils.platform, "system", lambda: "Linux")
+    (tmp_path / ".netrc").write_text(
+        "machine api.waterdata.usgs.gov login user\n", encoding="ascii"
+    )
+
+    with pytest.warns(UserWarning, match="rate limits"):
+        assert utils.read_netrc("api.waterdata.usgs.gov", optional=True) == (
+            "user",
+            None,
+        )
 
 
 def test_convert_date_from_string():

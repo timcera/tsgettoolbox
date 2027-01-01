@@ -13,6 +13,7 @@ import platform
 import sys
 import textwrap
 import time
+import warnings
 import xml
 from multiprocessing import Pool
 from netrc import netrc
@@ -64,16 +65,37 @@ def set_cache_env(src_name):
                     item.unlink()
 
 
-def read_netrc(machine):
-    """Read machine auth from .netrc key if exists else create key."""
+def read_netrc(machine, optional=False):
+    """Read machine credentials from netrc, prompting if required and missing.
+
+    If optional is True, missing credentials instead produce a rate-limit
+    warning and return None for the missing values without prompting.
+    """
     netrcfile = "_netrc" if platform.system() == "Windows" else ".netrc"
     netrcpath = Path.home() / netrcfile
     if not netrcpath.exists():
+        if optional:
+            warnings.warn(
+                f"No credentials found for '{machine}'; requests may be subject "
+                "to rate limits.",
+                UserWarning,
+                stacklevel=2,
+            )
+            return None, None
         with open(netrcpath, "w", encoding="ascii") as fpnetrc:
             fpnetrc.write("")
     nrc = netrc(str(netrcpath))
 
     auths = nrc.authenticators(machine)
+
+    if optional and (auths is None or not auths[2]):
+        warnings.warn(
+            f"No credentials found for '{machine}'; requests may be subject "
+            "to rate limits.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return (auths[0] if auths is not None else None), None
 
     if auths is None:
         if machine == "urs.earthdata.nasa.gov":
