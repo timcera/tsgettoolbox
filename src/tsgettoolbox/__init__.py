@@ -5,6 +5,9 @@ This program is a collection of utilities to download data from various
 web services.
 """
 
+# Standard library imports
+import warnings
+
 __all__ = [
     "cdec",
     "coops",
@@ -118,7 +121,9 @@ except ImportError:
 
 
 try:
-    from tsgettoolbox_daymet.daymet import daymet  # noqa: I001
+    # The plugin suppresses warnings globally during import.
+    with warnings.catch_warnings():
+        from tsgettoolbox_daymet.daymet import daymet  # noqa: I001
 except ImportError:
 
     def daymet():
@@ -298,18 +303,20 @@ except ImportError:
 
 
 try:
-    # Third party imports
-    from tsgettoolbox_nwis.nwis import (
-        epa_wqp,
-        nwis,
-        nwis_dv,
-        nwis_gwlevels,
-        nwis_iv,
-        nwis_measurements,
-        nwis_peak,
-        nwis_site,
-        nwis_stat,
-    )
+    # The plugin suppresses warnings globally during import.
+    with warnings.catch_warnings():
+        # Third party imports
+        from tsgettoolbox_nwis.nwis import (
+            epa_wqp,
+            nwis,
+            nwis_dv,
+            nwis_gwlevels,
+            nwis_iv,
+            nwis_measurements,
+            nwis_peak,
+            nwis_site,
+            nwis_stat,
+        )
 except ImportError:
 
     def epa_wqp():

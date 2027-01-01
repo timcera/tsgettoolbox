@@ -10,7 +10,6 @@ import getpass
 import io
 import os
 import platform
-import shlex
 import sys
 import textwrap
 import time
@@ -44,52 +43,6 @@ except ImportError:
 __all__ = []
 
 
-def _netrc_login_without_password(netrcpath, machine):
-    """Get a login from a machine entry rejected for lacking a password."""
-    login = None
-    with open(netrcpath, encoding="ascii") as fpnetrc:
-        lexer = shlex.shlex(fpnetrc)
-        lexer.wordchars += r"""!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~"""
-        lexer.commenters = lexer.commenters.replace("#", "")
-
-        token = lexer.get_token()
-        while token:
-            if token == "machine":
-                entry_machine = lexer.get_token()
-            elif token == "default":
-                entry_machine = "default"
-            elif token == "macdef":
-                lexer.get_token()
-                while True:
-                    line = lexer.instream.readline()
-                    if not line or line == "\n":
-                        break
-                token = lexer.get_token()
-                continue
-            else:
-                token = lexer.get_token()
-                continue
-
-            while True:
-                token = lexer.get_token()
-                if token in ("", "machine", "default", "macdef"):
-                    if entry_machine == machine:
-                        return login
-                    lexer.push_token(token)
-                    break
-                if token in ("login", "user", "account", "password"):
-                    value = lexer.get_token()
-                    if entry_machine == machine:
-                        if token in ("login", "user"):
-                            login = value
-                        elif token == "password":
-                            return None
-
-            token = lexer.get_token()
-
-    return None
-
-
 def set_cache_env(src_name):
     """Set cache directory."""
     cache_path = user_cache_path("tsgettoolbox")
@@ -112,161 +65,167 @@ def set_cache_env(src_name):
                     item.unlink()
 
 
-def read_netrc(machine, optional=False):
-    """Read machine credentials from netrc, prompting if required and missing.
+def read_netrc(machine):
+    """Read netrc credentials, prompting when missing in an interactive session.
 
-    If optional is True, missing credentials instead produce a rate-limit
-    warning and return None for the missing values without prompting.
+    USGS credentials are optional. On Python 3.10, a USGS entry without a
+    password cannot be parsed, so its username is unavailable. NCEI CDO
+    credentials are required, and older config.ini tokens are migrated.
     """
     netrcfile = "_netrc" if platform.system() == "Windows" else ".netrc"
     netrcpath = Path.home() / netrcfile
-    if not netrcpath.exists():
-        if optional:
+    nrc = None
+    auths = None
+    migrated_from = None
+    missing_usgs_password = False
+    if netrcpath.exists():
+        try:
+            nrc = netrc(str(netrcpath))
+            auths = (
+                nrc.hosts.get(machine)
+                if machine == "www.ncdc.noaa.gov"
+                else nrc.authenticators(machine)
+            )
+        except NetrcParseError as exc:
+            if not (
+                sys.version_info < (3, 11)
+                and machine == "api.waterdata.usgs.gov"
+                and exc.msg.startswith(
+                    f"malformed machine entry {machine} terminated by "
+                )
+            ):
+                raise
+            missing_usgs_password = True
+
+    if machine == "api.waterdata.usgs.gov":
+        if auths is None and not missing_usgs_password and sys.stdin.isatty():
+            print(
+                "An optional USGS API key can be obtained at "
+                f"https://api.waterdata.usgs.gov/signup and stored in '{netrcpath}'.",
+                file=sys.stderr,
+            )
+            username = input(f"E-mail for '{machine}': ")
+            password = getpass.getpass(f"Token for '{machine}' (optional): ")
+        elif auths is not None:
+            username, _, password = auths
+        else:
+            username, password = None, None
+
+        if not password:
             warnings.warn(
-                f"No credentials found for '{machine}'; requests may be subject "
-                "to rate limits.",
+                "No token provided for USGS Water Data for the Nation API; "
+                "requests may be subject to rate limits.",
                 UserWarning,
                 stacklevel=2,
             )
-            return None, None
-        with open(netrcpath, "w", encoding="ascii") as fpnetrc:
-            fpnetrc.write("")
-    try:
-        nrc = netrc(str(netrcpath))
-    except NetrcParseError as exc:
-        parse_error = str(exc)
-        error_prefix = f"malformed machine entry {machine} terminated by "
-        terminator = (
-            parse_error[len(error_prefix) :].split(" ", 1)[0]
-            if parse_error.startswith(error_prefix)
-            else None
-        )
-        valid_terminators = {"''", "'machine'", "'default'", "'macdef'"}
-        if not optional or terminator not in valid_terminators:
-            raise
-        auths = (_netrc_login_without_password(netrcpath, machine), None, None)
-    else:
-        auths = nrc.authenticators(machine)
+            return username, None
+        if auths is not None:
+            return username, password
+    elif machine == "www.ncdc.noaa.gov":
+        if auths is not None and auths[2]:
+            return auths[0], auths[2]
 
-    if optional and (auths is None or not auths[2]):
+        configfile = (
+            Path(user_config_dir("tsgettoolbox", "tsgettoolbox")) / "config.ini"
+        )
+        password = None
+        if configfile.exists():
+            config = cp.ConfigParser()
+            with open(configfile, encoding="ascii") as fpconfig:
+                config.read_file(fpconfig)
+            password = config.get("ncei_cdo", "api_key", fallback=None)
+            if password == "ReplaceThisStringWithYourKey":
+                password = None
+        username = (auths[0] if auths is not None else None) or "ncei"
+        if password:
+            migrated_from = configfile
+        else:
+            if not sys.stdin.isatty():
+                raise RuntimeError(
+                    f"An NCEI API token is required in '{netrcpath}' when running "
+                    "non-interactively. Obtain one at "
+                    "https://www.ncdc.noaa.gov/cdo-web/token."
+                )
+            print(
+                "An NCEI API token is required. Obtain one at "
+                "https://www.ncdc.noaa.gov/cdo-web/token.",
+                file=sys.stderr,
+            )
+            password = getpass.getpass(f"Token for '{machine}': ")
+            while not password:
+                print("Token cannot be empty.")
+                password = getpass.getpass(f"Token for '{machine}': ")
+    elif machine == "urs.earthdata.nasa.gov":
+        if auths is not None and auths[0] and auths[2]:
+            return auths[0], auths[2]
+        if not sys.stdin.isatty():
+            raise RuntimeError(
+                f"Credentials for '{machine}' are required in '{netrcpath}' "
+                "when running non-interactively."
+            )
+        print(
+            textwrap.dedent(
+                f"""\
+                *
+                * To access NASA Earthdata services you must create a free
+                * account at https://urs.earthdata.nasa.gov/users/new
+                *
+                * Enter your credentials below to store them in '{netrcpath}'.
+                *
+                """
+            ),
+            file=sys.stderr,
+        )
+        username = input(f"Username for '{machine}': ")
+        while not username:
+            print("Username cannot be empty.")
+            username = input(f"Username for '{machine}': ")
+        password = getpass.getpass(f"Password for '{machine}': ")
+        while not password:
+            print("Password cannot be empty.")
+            password = getpass.getpass(f"Password for '{machine}': ")
+    elif auths is not None:
+        return auths[0], auths[2]
+    else:
+        raise ValueError(f"No credentials found for '{machine}' in '{netrcpath}'.")
+
+    if machine == "www.ncdc.noaa.gov":
+
+        def netrc_value(value):
+            if not any(char.isspace() or char in "'\"\\" for char in value):
+                return value
+            if sys.version_info < (3, 11):
+                raise ValueError(
+                    "Python 3.10 cannot safely store netrc credentials containing "
+                    "whitespace, quotes, or backslashes."
+                )
+            return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+        netrc_username = netrc_value(username or "ncei")
+        netrc_password = netrc_value(password)
+        netrcpath.touch(mode=0o600, exist_ok=True)
+        os.chmod(netrcpath, 0o600)
+        with open(netrcpath, "a", encoding="utf-8") as fpnetrc:
+            fpnetrc.write(
+                f"\nmachine {machine} login {netrc_username} "
+                f"password {netrc_password}\n"
+            )
+    else:
+        if nrc is None:
+            netrcpath.touch(mode=0o600, exist_ok=True)
+            nrc = netrc(str(netrcpath))
+        nrc.hosts[machine] = (username or "", "", password)
+        with open(netrcpath, "w", encoding="utf-8") as fpnetrc:
+            fpnetrc.write(repr(nrc))
+        os.chmod(netrcpath, 0o600)
+    if migrated_from is not None:
         warnings.warn(
-            f"No credentials found for '{machine}'; requests may be subject "
-            "to rate limits.",
+            f"NCEI API key migrated from '{migrated_from}' to '{netrcpath}'; "
+            "the original config file is unchanged.",
             UserWarning,
             stacklevel=2,
         )
-        return (auths[0] if auths is not None else None), None
-
-    if auths is None:
-        if machine == "urs.earthdata.nasa.gov":
-            print(
-                textwrap.dedent(
-                    f"""\
-                    *
-                    * To access NASA Earthdata services you need to create a free
-                    * account at https://urs.earthdata.nasa.gov/users/new
-                    *
-                    * After creating your account you can enter your credentials
-                    * below to have them stored in
-                    * '{netrcpath}'
-                    * file for future use.
-                    *
-                    """
-                ),
-                file=sys.stderr,
-            )
-        elif machine == "api.waterdata.usgs.gov":
-            print(
-                textwrap.dedent(
-                    f"""\
-                    *
-                    * To access USGS Water Data for the Nation services you
-                    * need to create a free * account at
-                    * https://api.waterdata.usgs.gov/signup
-                    *
-                    * After creating your account you can enter your credentials
-                    * below to have them stored in
-                    * '{netrcpath}'
-                    * file for future use.
-                    *
-                    """
-                ),
-                file=sys.stderr,
-            )
-
-        if machine == "urs.earthdata.nasa.gov":
-            username = input(f"Username for '{machine}': ")
-            password = getpass.getpass(f"Password for '{machine}': ")
-        elif machine == "api.waterdata.usgs.gov":
-            username = input(f"E-mail for '{machine}': ")
-            password = getpass.getpass(f"Token for '{machine}': ")
-
-        nrc.hosts[machine] = (username, None, password)
-        with open(netrcpath, "w", encoding="ascii") as fpnetrc:
-            fpnetrc.write(repr(nrc))
-        os.chmod(netrcpath, 0o600)
-
-    nrc = netrc(str(netrcpath))
-    auths = nrc.authenticators(machine)
-    return auths[0], auths[2]
-
-
-def read_api_key(service):
-    """Read API key from file if exists else create key place holder."""
-    dirs = user_config_dir("tsgettoolbox", "tsgettoolbox")
-    if not os.path.exists(dirs):
-        os.makedirs(dirs)
-    configfile = os.path.join(dirs, "config.ini")
-    if not os.path.exists(configfile):
-        with open(configfile, "w", encoding="ascii") as fpconfig:
-            fpconfig.write(
-                textwrap.dedent(
-                    f"""\
-
-                    [{service}]
-                    api_key = ReplaceThisStringWithYourKey
-
-                    """
-                )
-            )
-    # Make sure read only by user.
-    os.chmod(configfile, 0o600)
-
-    inifile = cp.ConfigParser()
-    with open(configfile, "r+", encoding="ascii") as fpconfig:
-        inifile.read_file(fpconfig)
-
-    try:
-        api_key = inifile.get(service, "api_key")
-    except KeyError:
-        with open(configfile, "a", encoding="ascii") as fpconfig:
-            fpconfig.write(
-                textwrap.dedent(
-                    f"""\
-
-                    [{service}]
-                    api_key = ReplaceThisStringWithYourKey
-
-                    """
-                )
-            )
-        api_key = "ReplaceThisStringWithYourKey"
-
-    with open(configfile, "r+", encoding="ascii") as fpconfig:
-        inifile.read_file(fpconfig)
-    api_key = inifile.get(service, "api_key")
-    if api_key == "ReplaceThisStringWithYourKey":
-        raise ValueError(
-            textwrap.dedent(f"""\
-                *
-                * Need to edit '{configfile}'
-                * to add your API key that you got from
-                * '{service}'.
-                *
-                """)
-        )
-
-    return api_key
+    return username, password
 
 
 def requests_retry_session(
